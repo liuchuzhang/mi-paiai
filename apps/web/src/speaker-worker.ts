@@ -1,11 +1,16 @@
 import { MiGPT, type MiGPTConfig } from '@mi-gpt/next';
 import { ChatBot } from '@mi-gpt/chat';
+import { randomUUID } from 'node:crypto';
+import { getMIoT, type MIoT } from '@mi-gpt/miot';
+import { panelMatches, relayQuestion, speakPanel } from './panel.js';
+import { panelReaders, watchPanel } from './panel-input.js';
 import type { SpeakerConfig, ThinkingLevel } from './config.js';
 import { handleVoiceCommand } from './voice-control.js';
 import { applyOpenAISelection } from './runtime-selection.js';
 import { sanitizeSecretText } from './sanitize.js';
 
 interface WorkerInput {
+  relayTo?: string;
   speaker: SpeakerConfig;
   openai: { model: string; baseURL: string; apiKey: string };
   prompt: { system: string };
@@ -41,7 +46,91 @@ interface VoiceEngine {
 }
 
 let input: WorkerInput | undefined;
-let runtime = { model: '', models: [] as string[], thinkingLevel: 'default' as ThinkingLevel, voiceControl: true };
+// A normal shutdown must bypass the startup error handler installed by main().
+const exitWorker = process.exit.bind(process);
+let panel: MIoT | undefined;
+let busy = false;
+let stopping = false;
+let activeProbe = '';
+
+async function probePanel(requestId: string, id: string, did: string) {
+  const done = (error?: string, answer?: string) =>
+    process.send?.({ type: 'panel-result', requestId, error, answer });
+  if (!input || input.speaker.panelMode || !MiGPT.MiNA) return void done('请先启动对照音箱');
+  if (activeProbe) {
+    activeProbe = '';
+    return void done(undefined, '已停止本次麦克风试用');
+  }
+  activeProbe = requestId;
+  let verified = false;
+  try {
+    const result = await watchPanel({
+      ...panelReaders(MiGPT.MiNA, did),
+      alive: () => !stopping && activeProbe === requestId,
+      keywords: input.callAIKeywords,
+      verified: () => {
+        verified = true;
+        done(undefined, '检测到独立测试句，接下来 30 分钟仅转发以唤醒关键词开头的问题。再次点检测可停止。');
+      },
+      ask: (question) => process.send?.({ type: 'panel-relay', question, verifiedId: id, did }),
+    });
+    if (!verified) done(result);
+    else sendLog('system', result);
+  } catch {
+    if (!verified) done('麦克风验证未完成');
+    else sendLog('system', '中控屏麦克风试用中断');
+  } finally {
+    if (activeProbe === requestId) activeProbe = '';
+  }
+}
+
+async function startPanel(payload: WorkerInput): Promise<void> {
+  const { userId, password, passToken, did, id } = payload.speaker;
+  try {
+    if (!/^\d+$/.test(did)) throw new Error();
+    const client = await getMIoT({ userId, password, passToken, did });
+    if (!panelMatches(client, did) || stopping) throw new Error();
+    ChatBot.init({ openai: payload.openai, prompt: payload.prompt });
+    applySelection();
+    panel = client;
+    sendLog('system', 'OH4W 米家播报已就绪，未接入中控屏麦克风。');
+    send({ type: 'state', speakerId: id, state: 'running' });
+  } catch {
+    send({ type: 'state', speakerId: id, state: 'error', error: '米家连接失败，请核对账号及 OH4W 数字 DID' });
+  }
+}
+
+async function answerPanel(requestId: string, question: string): Promise<void> {
+  const done = (error?: string, answer?: string) =>
+    process.send?.({ type: 'panel-result', requestId, error, answer });
+  if (!panel || !input?.speaker.panelMode || stopping) return void done('中控屏尚未就绪');
+  if (busy) return void done('中控屏正在处理上一条问题');
+  if (!question?.trim() || question.length > 500) return void done('请输入 1 到 500 个字符');
+  busy = true;
+  try {
+    const answer = await ChatBot.chat({
+      id: randomUUID(),
+      text: question,
+      timestamp: Date.now(),
+      sender: 'user',
+    });
+    if (!answer?.trim()) return void done('AI 没有返回有效文本');
+    if (stopping) return void done('服务已停止');
+    const ok = await speakPanel(panel, input.speaker.did, answer).catch(() => false);
+    sendLog('ai', '中控屏回答：' + answer);
+    done(ok ? undefined : 'AI 已回答，但米家未确认播报', answer);
+  } catch {
+    done('中控屏 AI 请求失败');
+  } finally {
+    busy = false;
+  }
+}
+let runtime = {
+  model: '',
+  models: [] as string[],
+  thinkingLevel: 'default' as ThinkingLevel,
+  voiceControl: true,
+};
 
 function sanitize(value: string): string {
   return sanitizeSecretText(value);
@@ -99,6 +188,11 @@ async function onMessage(
   msg: { id: string; text: string; timestamp: number; sender: 'user' },
 ): Promise<{ handled?: boolean } | undefined> {
   if (!input) return undefined;
+  const question = input.relayTo && relayQuestion(msg.text);
+  if (question) {
+    process.send?.({ type: 'panel-relay', question });
+    return { handled: true };
+  }
   sendLog('user', `🎤 ${input.speaker.name}：${msg.text}`);
   const command = handleVoiceCommand(msg.text, {
     enabled: runtime.voiceControl,
@@ -151,6 +245,7 @@ async function main(payload: WorkerInput): Promise<void> {
     voiceControl: payload.speaker.voiceControl,
   };
 
+  if (payload.speaker.panelMode) return startPanel(payload);
   const originalExit = process.exit;
   process.exit = ((_code?: string | number | null) => {
     process.exit = originalExit;
@@ -193,28 +288,61 @@ async function main(payload: WorkerInput): Promise<void> {
   }
 }
 
-process.on('message', (message: { type?: string; payload?: WorkerInput }) => {
-  if (message?.type === 'init' && message.payload) {
-    if (process.env.MIPAIAI_WORKER_TEST_MODE === '1') {
-      input = message.payload;
-      send({ type: 'state', speakerId: input.speaker.id, state: 'running' });
-      sendLog('system', 'TEST_CWD=' + process.cwd());
-      if (input.ttsCommand) {
-        sendLog('system', 'TEST_TTS_CMD=' + input.ttsCommand.join(','));
-      }
+process.on(
+  'message',
+  (message: {
+    type?: string;
+    payload?: WorkerInput;
+    requestId?: string;
+    question?: string;
+    did?: string;
+    id?: string;
+  }) => {
+    if (message?.type === 'panel-probe' && message.requestId && message.did && message.id) {
+      void probePanel(message.requestId, message.id, message.did);
       return;
     }
-    void main(message.payload);
-    return;
-  }
-  if (message?.type === 'stop') {
-    void MiGPT.stop().finally(() => process.exit(0));
-  }
-});
+    if (message?.type === 'panel-ask' && message.requestId && message.question) {
+      void answerPanel(message.requestId, message.question);
+      return;
+    }
+    if (message?.type === 'init' && message.payload) {
+      if (process.env.MIPAIAI_WORKER_TEST_MODE === '1') {
+        input = message.payload;
+        send({ type: 'state', speakerId: input.speaker.id, state: 'running' });
+        sendLog('system', 'TEST_CWD=' + process.cwd());
+        if (input.ttsCommand) {
+          sendLog('system', 'TEST_TTS_CMD=' + input.ttsCommand.join(','));
+        }
+        return;
+      }
+      void main(message.payload);
+      return;
+    }
+    if (message?.type === 'stop') {
+      stopping = true;
+      if (input?.speaker.panelMode) {
+        ChatBot.dispose();
+        process.exit(0);
+      }
+      void MiGPT.stop().finally(() => exitWorker(0));
+    }
+  },
+);
 
 process.on('uncaughtException', (error) => {
-  send({ type: 'state', speakerId: input?.speaker.id || 'unknown', state: 'error', error: sanitize(error.message) });
+  send({
+    type: 'state',
+    speakerId: input?.speaker.id || 'unknown',
+    state: 'error',
+    error: sanitize(error.message),
+  });
 });
 process.on('unhandledRejection', (reason) => {
-  send({ type: 'state', speakerId: input?.speaker.id || 'unknown', state: 'error', error: sanitize(String(reason)) });
+  send({
+    type: 'state',
+    speakerId: input?.speaker.id || 'unknown',
+    state: 'error',
+    error: sanitize(String(reason)),
+  });
 });

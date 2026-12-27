@@ -28,6 +28,7 @@ export interface SpeakerConfig {
   model: string;
   thinkingLevel: ThinkingLevel;
   voiceControl: boolean;
+  panelMode?: 'web' | 'relay';
   ttsCommand?: [number, number];
 }
 
@@ -186,6 +187,9 @@ function readSpeaker(
   const source = Object.keys(asRecord(value, `speakers[${index}]`)).length
     ? asRecord(value, `speakers[${index}]`)
     : {};
+  if (source.panelMode != null && source.panelMode !== '' && source.panelMode !== 'web' && source.panelMode !== 'relay') {
+    throw new Error('未知的中控屏模式');
+  }
   const id = readString(source.id, `speakers[${index}].id`, 64) || `speaker-${index + 1}`;
   if (!SPEAKER_ID_PATTERN.test(id)) {
     throw new Error(`speakers[${index}].id contains unsupported characters`);
@@ -203,6 +207,7 @@ function readSpeaker(
     model,
     thinkingLevel: readThinkingLevel(source.thinkingLevel ?? legacy.thinkingLevel),
     voiceControl: readBoolean(source.voiceControl, `speakers[${index}].voiceControl`, true),
+    ...(source.panelMode === 'web' || source.panelMode === 'relay' ? {panelMode: source.panelMode} : {}),
     ...(source.ttsCommand !== undefined && source.ttsCommand !== null
       ? { ttsCommand: readTtsCommand(source.ttsCommand) }
       : {}),
@@ -233,6 +238,14 @@ function normalizeSpeakers(root: Record<string, unknown>, defaultModel: string):
   for (const speaker of speakers) {
     if (ids.has(speaker.id)) throw new Error(`duplicate speaker id: ${speaker.id}`);
     ids.add(speaker.id);
+    if (speaker.panelMode && speaker.enabled) {
+      if (!/^\d+$/.test(speaker.did)) throw new Error('OH4W 需要米家数字 DID');
+      const same = speakers.filter(s => s.enabled && s.userId === speaker.userId);
+      if (same.filter(s => s.panelMode).length > 1) throw new Error('每个账号仅支持一台启用的 OH4W');
+      if (speaker.panelMode === 'relay' && same.filter(s => !s.panelMode).length !== 1) {
+        throw new Error('音箱转问需要同账号下唯一的启用音箱，请核对或改用网页提问');
+      }
+    }
   }
   return speakers;
 }

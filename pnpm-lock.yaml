@@ -47,6 +47,9 @@ importers:
       '@mi-gpt/chat':
         specifier: ^1.1.1
         version: 1.1.1
+      '@mi-gpt/miot':
+        specifier: 1.2.2
+        version: 1.2.2
       '@mi-gpt/next':
         specifier: ^1.3.2
         version: 1.3.2

@@ -1,5 +1,5 @@
 // mi-paiai web UI templates.
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.10.0-oh4w.1';
 
 import { PROVIDER_PRESETS, PROVIDER_GROUPS, DEFAULT_PROVIDER_ID } from './providers.js';
 import { TTS_COMMAND_PRESETS } from './tts-presets.js';
@@ -41,7 +41,7 @@ export const LOGIN_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mi-paiai · 登录</title>
+<title>小爱中控版 · 登录</title>
 <style>
   :root { --accent: #0a84ff; --accent-2: #5ac8fa; --text: #1d1d1f; --dim: #6e7381; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -83,7 +83,7 @@ export const LOGIN_HTML = `<!DOCTYPE html>
   <div class="orb a"></div><div class="orb b"></div>
   <div class="card">
     <div class="mark"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm7 9a7 7 0 0 1-6 6.92V21h3v2H8v-2h3v-2.08A7 7 0 0 1 5 12h2a5 5 0 0 0 10 0h2z"/></svg></div>
-    <h1>mi-paiai</h1>
+    <h1>小爱中控版</h1>
     <p class="sub">小爱音箱 · 多账号多设备控制台</p>
     <div id="errorMsg" class="alert"></div>
     <form id="loginForm" onsubmit="handleLogin(event)">
@@ -122,7 +122,7 @@ export const HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mi-paiai · 控制台</title>
+<title>小爱中控版 · 控制台</title>
 <style>
   :root {
     --bg: #f5f7fb; --panel: rgba(255,255,255,.9); --panel-2: rgba(10,132,255,.05); --sunken: rgba(10,30,60,.035);
@@ -150,7 +150,7 @@ export const HTML = `<!DOCTYPE html>
   .brand { display: flex; align-items: center; gap: 11px; padding: 2px 6px 4px; }
   .brand-mark { width: 40px; height: 40px; flex: none; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 12px 26px -12px rgba(10,132,255,.55); }
   .brand-mark svg { width: 21px; height: 21px; fill: #fff; }
-  .brand-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.2px; display: flex; align-items: center; gap: 7px; }
+  .brand-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.2px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .brand-sub { font-size: 11px; color: #78808f; margin-top: 2px; }
   .ver { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 999px; color: #0a63c2; background: rgba(10,132,255,.12); border: 1px solid rgba(10,132,255,.3); }
   .nav-label { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: #8a909b; padding: 6px 12px 0; }
@@ -375,7 +375,7 @@ export const HTML = `<!DOCTYPE html>
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm7 9a7 7 0 0 1-6 6.92V21h3v2H8v-2h3v-2.08A7 7 0 0 1 5 12h2a5 5 0 0 0 10 0h2z"/></svg></div>
       <div>
-        <div class="brand-title">mi-paiai <span class="ver" id="versionTag">v${APP_VERSION}</span></div>
+        <div class="brand-title">小爱中控版 <span class="ver" id="versionTag">v${APP_VERSION}</span></div>
         <div class="brand-sub">小爱音箱控制台</div>
       </div>
     </div>
@@ -404,7 +404,7 @@ export const HTML = `<!DOCTYPE html>
     </nav>
     <div class="sidebar-foot">
       <div class="pill" id="statusPill"><span class="pill-dot"></span><span id="statusPillText">读取中</span></div>
-      <div class="sidebar-note">每个音箱独立账号与上下文，互不干扰。开源免费 · MIT</div>
+      <div class="sidebar-note">小爱音箱与 OH4W 中控屏各自保存对话上下文。基于 mi-paiai · MIT</div>
       <button class="btn btn-ghost btn-sm" onclick="logout()">退出登录</button>
     </div>
   </aside>
@@ -491,7 +491,7 @@ export const HTML = `<!DOCTYPE html>
             <div class="field"><label>独立进程</label><div class="hint">每个音箱由单独的子进程运行，崩溃互不影响。</div></div>
             <div class="field"><label>独立上下文</label><div class="hint">对话历史、登录令牌缓存分别存放，不会互相读取。</div></div>
             <div class="field"><label>独立模型</label><div class="hint">每个音箱可单独设置模型与思考等级，语音切换只影响它自己。</div></div>
-            <div class="field"><label>独立账号</label><div class="hint">不同音箱请使用各自的小米账号与 PassToken，避免设备识别串号。</div></div>
+            <div class="field"><label>音箱转问</label><div class="hint">一台音箱和一台 OH4W 使用相同小米账号时，可在中控屏上选择“网页提问和音箱转问”。</div></div>
           </div>
         </div>
       </div>
@@ -972,9 +972,21 @@ ${PROVIDER_OPTIONS_HTML}
             '</div>' +
           '</div>' +
           '<div class="speaker-body">' +
+            '<div class="field"><label>接入方式</label><select data-field="panelMode" aria-label="接入方式">' +
+              '<option value="">小爱音箱 · 原生对话</option>' +
+              '<option value="web">OH4W 中控屏 · 网页提问</option>' +
+              '<option value="relay">OH4W 中控屏 · 网页提问和音箱转问</option></select></div>' +
             '<div class="grid">' +
               '<div class="field"><label>显示名称</label><input type="text" data-field="name" placeholder="客厅音箱"></div>' +
-              '<div class="field"><label>设备名称（可选）</label><input type="text" data-field="did" placeholder="小爱音箱"></div>' +
+              '<div class="field"><label data-role="did-label">设备名称或 DID</label><input type="text" data-field="did" placeholder="小爱音箱"></div>' +
+            '</div>' +
+            '<div data-role="panel-box" hidden style="padding:16px;border-radius:14px;background:rgba(10,132,255,.07);line-height:1.65">' +
+              '<strong>中控屏播报</strong><div style="font-size:13px">使用米家播放文本 [5, 3]。运行中表示已连上米家，麦克风需要单独验证。</div>' +
+              '<div data-role="relay-info" style="font-size:13px">对同账号的唯一音箱说「小爱同学，中控屏回答，为什么天空是蓝色的」。仅转发以“中控屏回答”开头的提问。</div>' +
+              '<div class="field" style="margin:12px 0"><input type="text" maxlength="500" data-role="question" aria-label="中控屏问题" placeholder="输入问题，AI 回答会在中控屏上播放" autocomplete="off"></div>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn btn-primary btn-sm" onclick="panelAction(this,false)">提问并播报</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" onclick="panelAction(this,true)">检测麦克风 / 停止试用</button></div>' +
+              '<div data-role="panel-result" role="status" style="margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px"></div>' +
             '</div>' +
             '<div class="grid">' +
               '<div class="field"><label>当前模型</label><input type="text" data-field="model" list="modelCatalog" spellcheck="false"></div>' +
@@ -1009,7 +1021,39 @@ ${PROVIDER_OPTIONS_HTML}
           '</div>' +
         '</div>';
     }
+    async function panelAction(button,probe) {
+      var card = button.closest('.speaker');
+      var output = card.querySelector('[data-role="panel-result"]');
+      var question = card.querySelector('[data-role="question"]').value.trim();
+      if (dirty) { output.textContent = '请先保存配置再操作。'; return; }
+      if (!probe && !question) { output.textContent = '请先输入问题。'; return; }
+      if (probe && !window.confirm('开始一次 45 秒检测，或停止已开启的试用。检测需要同账号的唯一音箱作对照。若验证通过，接下来 30 分钟内中控屏上报的关键词问题会发送给已配置的 AI 并播报。继续吗？')) return;
+      output.textContent = probe ? '请在 45 秒内只对中控屏说「小爱同学，七百三十一加二十六等于多少」，不要让音箱 Pro 听到。' : '正在等待 AI 回答…';
+      var buttons = card.querySelectorAll('[data-role="panel-box"] button');
+      buttons.forEach(function(b){b.disabled=true;});
+      try {
+        var res = await apiFetch('/api/speakers/' + encodeURIComponent(card.dataset.speakerId) + '/panel', {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(probe ? {probe:true} : {question:question})
+        });
+        var data = await res.json();
+        output.textContent = [data.answer, data.error || (!probe && res.ok ? '米家已确认接收播报指令。' : '')].filter(Boolean).join('\\n');
+      } catch (_) { output.textContent = '请求未完成，请查看实时日志。'; }
+      finally { buttons.forEach(function(b){b.disabled=false;}); }
+    }
     function bindSpeakerCard(card) {
+      var mode = card.querySelector('[data-field="panelMode"]');
+      function syncPanel() {
+        card.querySelector('[data-role="panel-box"]').hidden = !mode.value;
+        card.querySelector('[data-role="relay-info"]').hidden = mode.value !== 'relay';
+        card.querySelector('[data-role="did-label"]').textContent = mode.value ? '米家数字 DID' : '设备名称或 DID';
+        card.querySelector('[data-field="did"]').placeholder = mode.value ? '填写中控屏的数字设备 ID' : '小爱音箱';
+        card.querySelector('[data-field="ttsCommandPreset"]').closest('.grid').style.display = mode.value ? 'none' : '';
+        card.querySelector('[data-field="voiceControl"]').closest('label').style.display = mode.value ? 'none' : '';
+      }
+      mode.addEventListener('change',syncPanel);
+      syncPanel();
+      var question = card.querySelector('[data-role="question"]');
+      ['input','change'].forEach(function(type){question.addEventListener(type,function(e){e.stopPropagation();});});
       card.addEventListener('input', function () {
         markDirty();
         card.querySelector('[data-role="name"]').textContent = card.querySelector('[data-field="name"]').value || '未命名音箱';
@@ -1036,6 +1080,7 @@ ${PROVIDER_OPTIONS_HTML}
         var card = holder.firstElementChild;
         card.querySelector('[data-field="name"]').value = speaker.name || '';
         card.querySelector('[data-field="did"]').value = speaker.did || '';
+          card.querySelector('[data-field="panelMode"]').value = speaker.panelMode || '';
         card.querySelector('[data-field="userId"]').value = speaker.userId || '';
         card.querySelector('[data-field="model"]').value = speaker.model || q('model').value || '';
         card.querySelector('[data-field="thinkingLevel"]').value = speaker.thinkingLevel || 'default';
@@ -1197,6 +1242,7 @@ ${PROVIDER_OPTIONS_HTML}
           password: field('password').value,
           passToken: field('passToken').value.trim(),
           did: field('did').value.trim(),
+          panelMode: field('panelMode').value || undefined,
           model: field('model').value.trim() || q('model').value.trim(),
           thinkingLevel: field('thinkingLevel').value,
           voiceControl: field('voiceControl').checked
@@ -1468,7 +1514,8 @@ ${PROVIDER_OPTIONS_HTML}
         var card = document.querySelector(selector);
         if (card) {
           var meta = card.querySelector('[data-role="meta"]');
-          meta.textContent = stateText(status.state) + ' · ' + levelLabel(status.thinkingLevel) + '思考' + (status.error ? ' · ' + status.error : '');
+          var panelRunning = status.state === 'running' && status.panelMode;
+          meta.textContent = (panelRunning ? '米家已连接 · 播报模式' : stateText(status.state)) + ' · ' + levelLabel(status.thinkingLevel) + '思考' + (status.error ? ' · ' + status.error : '');
           meta.style.color = status.state === 'error' ? '#c1121f' : status.state === 'running' ? '#0a7d3f' : '';
         }
       });

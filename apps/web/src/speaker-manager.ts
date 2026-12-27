@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SpeakerConfig, ThinkingLevel, WebConfig } from './config.js';
 import { sanitizeSecretText } from './sanitize.js';
+import { relayTarget } from './panel.js';
+import { randomUUID } from 'node:crypto';
 
 export interface SpeakerRuntimeStatus {
   id: string;
@@ -15,6 +17,7 @@ export interface SpeakerRuntimeStatus {
   model: string;
   thinkingLevel: ThinkingLevel;
   voiceControl: boolean;
+  panelMode?: SpeakerConfig['panelMode'];
   restartCount?: number;
 }
 
@@ -39,6 +42,51 @@ const RETRY_DELAYS_MS = [5_000, 15_000, 45_000];
 const STABLE_UPTIME_MS = 60_000;
 
 export class SpeakerManager {
+  private pending = new Map<
+    string,
+    {
+      worker: ChildProcess;
+      finish: (value: { error?: string; answer?: string }) => void;
+    }
+  >();
+
+  async askPanel(id: string, question: string, probe = false): Promise<{ error?: string; answer?: string }> {
+    const cfg = this.lastConfig?.speakers || [];
+    const panel = cfg.find((s) => s.id === id && s.enabled && s.panelMode);
+    if (!panel || this.statuses.get(id)?.state !== 'running') return { error: '请先启动 OH4W 中控屏' };
+    const sources = cfg.filter((s) => s.enabled && !s.panelMode && s.userId === panel.userId);
+    if (probe && sources.length !== 1) return { error: '需要同一账号下唯一的普通音箱作对照' };
+    const target = probe ? sources[0].id : id;
+    const worker = this.workers.get(target);
+    if (!worker?.connected || this.statuses.get(target)?.state !== 'running')
+      return { error: '设备尚未就绪' };
+    if ([...this.pending.values()].some((p) => p.worker === worker))
+      return { error: '设备正在处理上一次请求' };
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish({ error: '等待超时，请先检查日志再重试' }), 65000);
+      const finish = (result: { error?: string; answer?: string }) => {
+        clearTimeout(timer);
+        this.pending.delete(requestId);
+        resolve(result);
+      };
+      this.pending.set(requestId, { worker, finish });
+      worker.send(
+        probe
+          ? { type: 'panel-probe', requestId, did: panel.did, id }
+          : { type: 'panel-ask', requestId, question },
+        (err) => {
+          if (err) finish({ error: '通信失败' });
+        },
+      );
+    });
+  }
+
+  private cancelPending(worker: ChildProcess) {
+    for (const task of this.pending.values()) {
+      if (task.worker === worker) task.finish({ error: '设备已停止' });
+    }
+  }
   private workers = new Map<string, ChildProcess>();
   private directories = new Map<string, string>();
   private statuses = new Map<string, SpeakerRuntimeStatus>();
@@ -75,6 +123,7 @@ export class SpeakerManager {
         model: speaker.model,
         thinkingLevel: speaker.thinkingLevel,
         voiceControl: speaker.voiceControl,
+        panelMode: speaker.panelMode,
         restartCount: 0,
       });
       this.spawn(speaker, config);
@@ -97,6 +146,7 @@ export class SpeakerManager {
       model: speaker.model,
       thinkingLevel: speaker.thinkingLevel,
       voiceControl: speaker.voiceControl,
+      panelMode: speaker.panelMode,
       restartCount: 0,
     });
     this.callbacks.onEvent({
@@ -119,7 +169,7 @@ export class SpeakerManager {
     await Promise.all(speakerIds.map((id) => this.stopWorker(id)));
     this.workers.clear();
     for (const directory of this.directories.values()) {
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 4 });
     }
     this.directories.clear();
     for (const status of this.statuses.values()) {
@@ -146,6 +196,7 @@ export class SpeakerManager {
     const worker = this.workers.get(speakerId);
     this.workers.delete(speakerId);
     if (worker) {
+      this.cancelPending(worker);
       if (worker.connected) worker.send({ type: 'stop' });
       else worker.kill('SIGTERM');
       await new Promise<void>((resolve) => {
@@ -165,7 +216,7 @@ export class SpeakerManager {
     }
     const directory = this.directories.get(speakerId);
     if (directory) {
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 4 });
       this.directories.delete(speakerId);
     }
   }
@@ -197,9 +248,7 @@ export class SpeakerManager {
     const timer = setTimeout(() => {
       this.retryTimers.delete(speaker.id);
       if (this.stopping || !this.lastConfig) return;
-      const latestSpeaker = this.lastConfig.speakers.find(
-        (item) => item.id === speaker.id && item.enabled,
-      );
+      const latestSpeaker = this.lastConfig.speakers.find((item) => item.id === speaker.id && item.enabled);
       if (!latestSpeaker) return;
       const currentStatus = this.statuses.get(speaker.id);
       if (currentStatus) {
@@ -227,6 +276,7 @@ export class SpeakerManager {
       type: 'init',
       payload: {
         speaker,
+        relayTo: relayTarget(speaker, config.speakers),
         openai: config.openai,
         prompt: config.prompt,
         callAIKeywords: config.callAIKeywords,
@@ -238,30 +288,68 @@ export class SpeakerManager {
       },
     });
 
-    worker.on('message', (event: SpeakerRuntimeEvent) => {
-      if (this.workers.get(speaker.id) !== worker) return;
-      const status = this.statuses.get(event.speakerId);
-      if (status && event.type === 'state' && event.state) {
-        status.state = event.state;
-        status.error = event.error ? sanitizeSecretText(event.error) : undefined;
-        if (event.state === 'running') {
-          this.clearTimersFor(speaker.id);
-          const stableTimer = setTimeout(() => {
-            this.restartCounts.set(speaker.id, 0);
-            const latest = this.statuses.get(speaker.id);
-            if (latest) latest.restartCount = 0;
-            this.stableTimers.delete(speaker.id);
-          }, STABLE_UPTIME_MS);
-          stableTimer.unref?.();
-          this.stableTimers.set(speaker.id, stableTimer);
+    worker.on(
+      'message',
+      (
+        event:
+          | SpeakerRuntimeEvent
+          | { type: 'panel-result'; requestId: string; error?: string; answer?: string }
+          | { type: 'panel-relay'; question: string; verifiedId?: string; did?: string },
+      ) => {
+        if (this.workers.get(speaker.id) !== worker) return;
+        if (event.type === 'panel-result') {
+          const task = this.pending.get(event.requestId);
+          if (task?.worker === worker) task.finish({ error: event.error, answer: event.answer });
+          return;
         }
-      }
-      if (status && event.type === 'selection') {
-        if (event.model) status.model = event.model;
-        if (event.thinkingLevel) status.thinkingLevel = event.thinkingLevel;
-      }
-      this.callbacks.onEvent(event);
-    });
+        if (event.type === 'panel-relay') {
+          const all = this.lastConfig?.speakers || [];
+          const target = event.verifiedId
+            ? all.find(
+                (s) =>
+                  s.enabled &&
+                  s.panelMode &&
+                  s.id === event.verifiedId &&
+                  s.did === event.did &&
+                  s.userId === speaker.userId,
+              )?.id
+            : relayTarget(speaker, all);
+          if (target && !speaker.panelMode) {
+            void this.askPanel(target, event.question).then((result) => {
+              if (result.error)
+                this.callbacks.onEvent({
+                  type: 'log',
+                  speakerId: target,
+                  logType: 'system',
+                  content: result.error,
+                });
+            });
+          }
+          return;
+        }
+        const status = this.statuses.get(event.speakerId);
+        if (status && event.type === 'state' && event.state) {
+          status.state = event.state;
+          status.error = event.error ? sanitizeSecretText(event.error) : undefined;
+          if (event.state === 'running') {
+            this.clearTimersFor(speaker.id);
+            const stableTimer = setTimeout(() => {
+              this.restartCounts.set(speaker.id, 0);
+              const latest = this.statuses.get(speaker.id);
+              if (latest) latest.restartCount = 0;
+              this.stableTimers.delete(speaker.id);
+            }, STABLE_UPTIME_MS);
+            stableTimer.unref?.();
+            this.stableTimers.set(speaker.id, stableTimer);
+          }
+        }
+        if (status && event.type === 'selection') {
+          if (event.model) status.model = event.model;
+          if (event.thinkingLevel) status.thinkingLevel = event.thinkingLevel;
+        }
+        this.callbacks.onEvent(event);
+      },
+    );
 
     worker.on('error', (error) => {
       if (this.workers.get(speaker.id) !== worker) return;
@@ -275,6 +363,7 @@ export class SpeakerManager {
     });
 
     worker.on('exit', (code) => {
+      this.cancelPending(worker);
       if (this.workers.get(speaker.id) !== worker) return;
       this.workers.delete(speaker.id);
       const stable = this.stableTimers.get(speaker.id);

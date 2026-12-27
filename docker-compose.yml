@@ -1,10 +1,12 @@
+name: xiaoai-panel
 services:
   mi-paiai:
-    image: ghcr.io/clawpai/mi-paiai:latest
-    container_name: mi-paiai
+    build: .
+    image: local/xiaoai-panel:0.10.0-oh4w.1
+    container_name: xiaoai-panel
     restart: unless-stopped
     ports:
-      - "36592:36592"
+      - "36593:36592"
     environment:
       NODE_ENV: production
       MIPAIAI_CONFIG_DIR: /app/config
@@ -13,8 +15,8 @@ services:
       AUTH_PASSWORD_FILE: /run/secrets/auth_password
       AUTH_SECRET_FILE: /run/secrets/auth_secret
     volumes:
-      - ./data/config:/app/config
-      - ./data/secrets:/run/secrets:ro
+      - ./panel-data/config:/app/config
+      - ./panel-data/secrets:/run/secrets:ro
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid,nodev

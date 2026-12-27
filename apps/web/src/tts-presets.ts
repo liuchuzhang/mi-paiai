@@ -9,8 +9,8 @@ export interface TtsCommandPreset {
 export const TTS_COMMAND_PRESETS: TtsCommandPreset[] = [
   {
     id: '5-3',
-    label: '[5, 3] 小爱音箱 Play 增强版 (L05C) / Play (L05B) / 家庭屏 Mini (ASX4B)',
-    models: ['L05C', 'L05B', 'ASX4B'],
+    label: '[5, 3] 小爱音箱 Play 增强版 (L05C) / Play (L05B) / 家庭屏 Mini (ASX4B) / 中控屏 (OH4W)',
+    models: ['L05C', 'L05B', 'ASX4B', 'OH4W'],
     command: [5, 3],
   },
   {

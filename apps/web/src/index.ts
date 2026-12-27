@@ -105,6 +105,7 @@ function addLog(type: string, content: string, speaker?: string): void {
 }
 
 export interface RuntimeController {
+  askPanel?(id:string, question:string, probe?:boolean):Promise<{error?:string;answer?:string}>;
   start(config: WebConfig): Promise<void>;
   stop(): Promise<void>;
   restartSpeaker?(speakerId: string, config: WebConfig): Promise<void>;
@@ -119,6 +120,7 @@ export interface CreateAppOptions {
 type ServiceState = 'stopped' | 'starting' | 'running' | 'stopping' | 'error';
 
 function validateSpeaker(speaker: SpeakerConfig): void {
+  if (speaker.panelMode && !/^\d+$/.test(speaker.did)) throw new Error('OH4W 需要米家数字 DID');
   if (!speaker.userId) throw new Error(`音箱“${speaker.name}”未填写小米 ID`);
   if (!speaker.password && !speaker.passToken) {
     throw new Error(`音箱“${speaker.name}”未填写密码或 passToken`);
@@ -392,7 +394,8 @@ export function createApp(options: CreateAppOptions = {}): ManagedExpressApp {
   app.use(express.json({ limit: '32kb', strict: true }));
   app.use(
     cookieSession({
-      name: 'session',
+      // Cookies are shared across ports. Keep the original console signed in.
+      name: 'xiaoai-panel-session',
       keys: [AUTH_SECRET],
       maxAge: SESSION_MAX_AGE_MS,
       httpOnly: true,
@@ -651,6 +654,20 @@ export function createApp(options: CreateAppOptions = {}): ManagedExpressApp {
       addLog('system', '❌ ' + lastError);
       console.error('Failed to start speakers:', error);
       res.status(500).json({ error: lastError });
+    }
+  });
+
+  app.post('/api/speakers/:id/panel', createFixedWindowLimiter(10, 60 * 1000), async (req, res) => {
+    const id = inputText(req.params.id,64);
+    const question = inputText(req.body?.question,500).trim();
+    const probe = req.body?.probe === true;
+    if (!id || (!probe && !question)) return res.status(400).json({error:'请输入 1 到 500 个字符'});
+    try {
+      if (!runtimeController.askPanel) return res.status(503).json({error:'当前服务不支持中控屏'});
+      const result = await runtimeController.askPanel(id,question,probe);
+      res.status(result.error ? 409 : 200).json(result);
+    } catch {
+      res.status(500).json({error:'中控屏通信失败'});
     }
   });
 

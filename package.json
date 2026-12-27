@@ -1,6 +1,6 @@
 {
-  "name": "mi-paiai",
-  "version": "0.10.0",
+  "name": "xiaoai-panel",
+  "version": "0.10.0-oh4w.1",
   "private": true,
   "scripts": {
     "build": "turbo run build",

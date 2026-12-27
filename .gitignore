@@ -9,6 +9,7 @@ coverage/
 
 # never commit user data or credentials
 data/
+panel-data/
 config/
 secrets/
 .mi.json
